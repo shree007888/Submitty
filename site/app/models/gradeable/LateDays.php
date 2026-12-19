@@ -356,19 +356,33 @@ class LateDays extends AbstractModel {
      * @return int
      */
     public function getLatestValidVersion(GradedGradeable $gg): int {
-        $ldi = $this->getLateDayInfoByGradeable($gg->getGradeable());
-
         // Get index of this gradeable within chronological ordering
         $g_ids = array_keys($this->late_day_info);
-        $found_index = array_search($gg->getGradeableId(), $g_ids);
+        $found_index = array_search($gg->getGradeableId(), $g_ids, true);
 
-        // If there was a previous late day event, use those late days remaining
-        // else use the default student late days
+        // Return 0 if this gradeable is not present in the late day history
+        if ($found_index === false) {
+            return 0;
+        }
+
+        // Get the late days available before this gradeable
         $default_late_days = $this->core->getConfig()->getDefaultStudentLateDays();
-        $remaining_late_days = $found_index > 0 ? $ldi->getLateDaysRemaining() : $default_late_days;
 
-        return $this->core->getQueries()->getLatestValidGradeableVersion($gg, $gg->getSubmitter()->getId(), $remaining_late_days);
+        if ($found_index === 0) {
+            $remaining_late_days = $default_late_days;
+        }
+        else {
+            $previous_event_id = $g_ids[$found_index - 1];
+            $remaining_late_days = $this->late_day_info[$previous_event_id]->getLateDaysRemaining();
+        }
+
+        return $this->core->getQueries()->getLatestValidGradeableVersion(
+            $gg,
+            $gg->getSubmitter()->getId(),
+            $remaining_late_days
+        );
     }
+
 
     /**
      * Gets if the user has any late days to use

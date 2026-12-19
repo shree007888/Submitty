@@ -1711,7 +1711,8 @@ WHERE term=? AND course=? AND user_id=?",
     public function getLatestValidGradeableVersion(GradedGradeable $gg, string $submitter_id, int $late_days_remaining): int {
         $params = [$gg->getGradeableId(), $submitter_id, $late_days_remaining];
         $query = "SELECT
-                    egd.g_version
+                    egd.g_version,
+                    u.user_id
                 FROM electronic_gradeable eg
                 JOIN electronic_gradeable_data egd
                 ON eg.g_id=egd.g_id
@@ -1736,26 +1737,43 @@ WHERE term=? AND course=? AND user_id=?",
                     )
                 ) != 3";
         $this->course_db->query($query, $params);
-
-
         $version = 0;
-// Get gradeable version where all submitters have a good status
+        $rows = $this->course_db->rows();
+
         if ($gg->getGradeable()->isTeamAssignment()) {
-            // Check if all members have a valid instance
-            if ($this->course_db->getRowCount() === count($gg->getSubmitter()->getTeam()->getMemberUsers())) {
-                foreach ($this->course_db->rows() as $row) {
-                    // minimum between the current $version and the current row's g_version, ensuring that $version will hold the minimum value after the loop is completed.
-                    $version = ($version === 0) ? $row['g_version'] : min($version, $row['g_version']);
+            $team_member_ids = [];
+
+            foreach ($gg->getSubmitter()->getTeam()->getMemberUsers() as $member) {
+                $team_member_ids[$member->getId()] = true;
+            }
+
+            // Store distinct valid team members for each version
+            $valid_members_by_version = [];
+
+            foreach ($rows as $row) {
+                $user_id = $row['user_id'];
+
+                if ($user_id !== null && isset($team_member_ids[$user_id])) {
+                    $valid_members_by_version[$row['g_version']][$user_id] = true;
+                }
+            }
+
+            // Find the highest version valid for every team member
+            foreach ($valid_members_by_version as $candidate_version => $members) {
+                if (count($members) === count($team_member_ids)) {
+                    $version = max($version, (int) $candidate_version);
                 }
             }
         }
         else {
-            $version = $this->course_db->row()['g_version'] ?? 0;
+            // Find the highest valid version for an individual
+            foreach ($rows as $row) {
+                $version = max($version, (int) $row['g_version']);
+            }
         }
 
         return $version;
     }
-
     /**
      * Fetches all students from the given registration sections, $sections.
      *

@@ -38,6 +38,7 @@ class LateDaysTester extends BaseUnitTest {
         }
 
         $submitter = $this->createMock(Submitter::class);
+        $submitter->method('getId')->willReturn('testuser');
         $submitter->method('hasUser')->willReturn(true);
 
         $graded_gradeable = $this->createMockModel(GradedGradeable::class);
@@ -285,5 +286,26 @@ class LateDaysTester extends BaseUnitTest {
         $this->assertEquals(['on_time', 'on_time_exception', 'on_time1'], $late_days->getGradeableIdsByStatus(\app\models\gradeable\LateDayInfo::STATUS_GOOD));
         $this->assertEquals(['late_exception', 'late', 'late1'], $late_days->getGradeableIdsByStatus(\app\models\gradeable\LateDayInfo::STATUS_LATE));
         $this->assertEquals(['bad_for_gradeable', 'bad_for_term'], $late_days->getGradeableIdsByStatus(\app\models\gradeable\LateDayInfo::STATUS_BAD));
+    }
+        public function testGetLatestValidVersionUsesPreviousLateDayBalance() {
+        $graded_gradeables = $this->mockGradedGradeables();
+        $cache = $this->createMockCache($graded_gradeables, 5, []);
+        $core = $this->mockCore(5, [], $cache);
+
+        $late_days = new LateDays(
+            $core,
+            $this->mockUser('testuser'),
+            $graded_gradeables
+        );
+
+        // late1 follows two events that consume one late day each.
+        $gg = $graded_gradeables[6];
+
+        $core->getQueries()->expects($this->once())
+            ->method('getLatestValidGradeableVersion')
+            ->with($gg, 'testuser', 3)
+            ->willReturn(2);
+
+        $this->assertSame(2, $late_days->getLatestValidVersion($gg));
     }
 }
